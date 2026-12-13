@@ -18,7 +18,6 @@ class ProfileFactory extends Factory
             'no_identity' => fake()->numerify('################'),
             'image_identity' => json_encode(['url' => fake()->imageUrl()]),
             'phone' => fake()->phoneNumber(),
-            'email' => fake()->email(),
             'whatsapp' => fake()->phoneNumber(),
             'gender' => fake()->randomElement(['L', 'P']),
             'birthday' => fake()->date(),
@@ -33,7 +32,7 @@ class ProfileFactory extends Factory
             'type_member' => fake()->randomElement(['regular', 'premium']),
             'avatar' => fake()->imageUrl(),
             'remote_url' => fake()->url(),
-            'notes' => fake()->text()
+            'notes' => fake()->text(),
         ];
     }
 }

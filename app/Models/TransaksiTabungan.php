@@ -5,13 +5,14 @@ namespace App\Models;
 use App\Events\TransaksiTabunganCreated;
 use App\Events\TransaksiTabunganDeleted;
 use App\Events\TransaksiTabunganUpdated;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
 
 class TransaksiTabungan extends Model
 {
-    use LogsActivity;
+    use HasFactory, LogsActivity;
 
     protected $table = 'transaksi_tabungans';
 

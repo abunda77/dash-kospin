@@ -26,7 +26,6 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 // use Mvenghaus\FilamentScheduleMonitor\FilamentPlugin;
 use Joaopaulolndev\FilamentEditEnv\FilamentEditEnvPlugin;
-use Mvenghaus\FilamentScheduleMonitor\FilamentPlugin;
 use Rmsramos\Activitylog\ActivitylogPlugin;
 use Rupadana\ApiService\ApiServicePlugin;
 use ShuvroRoy\FilamentSpatieLaravelHealth\FilamentSpatieLaravelHealthPlugin;
@@ -111,7 +110,6 @@ class AdminPanelProvider extends PanelProvider
                     ->setIcon('heroicon-o-cog'),
             ])
             ->plugin(FilamentSpatieLaravelHealthPlugin::make())
-            ->plugin(FilamentPlugin::make())
             ->databaseNotifications();
     }
 }

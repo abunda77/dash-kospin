@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class ProdukTabungan extends Model
 {
+    use HasFactory;
+
     protected $table = 'produk_tabungans';
 
     protected $fillable = [
@@ -13,7 +16,7 @@ class ProdukTabungan extends Model
         'nama_produk',
         'jenis_tabungan_id',
         'bunga_beaya_id',
-        'keterangan'
+        'keterangan',
     ];
 
     public function jenisTabungan()
