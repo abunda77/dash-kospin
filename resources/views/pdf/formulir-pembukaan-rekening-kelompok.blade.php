@@ -160,7 +160,7 @@
     </div>
 
     <div class="section">
-        <div class="section-title">INFORMASI JENIS TABUNGAN YANG DIBUKA</div>
+        <div class="section-title">INFORMASI JENIS REKENING YANG DIBUKA</div>
         <div class="form-group">
             <span class="label">1. Jenis Rekening</span>:
             <span class="value">{{ $rekening->produkTabungan?->nama_produk ?? '-' }}</span>
@@ -228,13 +228,13 @@
     <div class="section">
         <div class="section-title">KETENTUAN REKENING</div>
         <ol>
-            <li>Rekening gabungan ini merupakan tabungan berjangka dengan tenor {{ $rekening->tenor_bulan }} bulan sejak tanggal pembukaan.</li>
+            <li>Rekening gabungan ini merupakan rekening kelompok berjangka dengan tenor {{ $rekening->tenor_bulan }} bulan sejak tanggal pembukaan.</li>
             <li>Setiap anggota wajib menyetor sesuai kewajiban bulanan yang telah disepakati pada saat pendaftaran.</li>
             <li>Setoran dicatat oleh teller dan dibukukan atas nama anggota penyetor.</li>
             <li>Selama masa kontrak tidak dapat dilakukan penarikan sebagian.</li>
 
             <li>Pencairan hanya dapat dilakukan pada saat jatuh tempo oleh ketua kelompok sebagai penanggung jawab.</li>
-<li> Pencairan tabungan kelompok dapat dilakukan jika tidak ada kontrak pinjaman oleh anggota atau kontrak pinjaman telah selesai.</li>
+<li> Pencairan rekening kelompok dapat dilakukan jika tidak ada kontrak pinjaman oleh anggota atau kontrak pinjaman telah selesai.</li>
             <li>Bunga dihitung berdasarkan saldo harian dan dibagikan sesuai porsi setoran masing-masing anggota.</li>
             <li>Anggota wajib memberitahukan koperasi jika ada perubahan data pribadi.</li>
         </ol>

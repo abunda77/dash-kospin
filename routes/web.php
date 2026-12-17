@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\RekeningKelompokSlipController;
 use App\Http\Controllers\TabunganBarcodeController;
 use App\Http\Controllers\WelcomeController;
 use App\Livewire\Auth\ModernForgotPassword;
@@ -78,6 +79,11 @@ Route::get('/export-progress/{key}', function (string $key) {
 // Tabungan Barcode Routes
 Route::get('/tabungan/{id}/print-barcode', [TabunganBarcodeController::class, 'printBarcode'])
     ->name('tabungan.print-barcode');
+
+// Slip penarikan pencairan rekening kelompok (panel admin)
+Route::get('/admin/rekening-kelompok/{rekening}/slip-penarikan', [RekeningKelompokSlipController::class, 'slipPenarikan'])
+    ->middleware('auth:admin')
+    ->name('rekening-kelompok.slip-penarikan');
 
 Route::get('/tabungan/{hash}/scan', [TabunganBarcodeController::class, 'scan'])
     ->middleware('throttle:60,1') // 60 requests per minute

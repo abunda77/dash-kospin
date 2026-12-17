@@ -3,7 +3,7 @@
 
 <head>
     <meta charset="utf-8">
-    <title>Buku Tabungan Kelompok {{ $rekening->no_rekening }}</title>
+    <title>Rekening Kelompok {{ $rekening->no_rekening }}</title>
     <style>
         body {
             font-family: Arial, sans-serif;
@@ -94,7 +94,7 @@
 
 <body>
     <div class="header">
-        <h2>BUKU TABUNGAN KELOMPOK</h2>
+        <h2>REKENING KELOMPOK</h2>
         <h3>Rekening Gabungan Berjangka</h3>
     </div>
 

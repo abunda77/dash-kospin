@@ -12,12 +12,14 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Filament\Forms;
 use Filament\Forms\Form;
+use Filament\Notifications\Actions\Action as NotificationAction;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Support\RawJs;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\HtmlString;
 
 class RekeningKelompokResource extends Resource
 {
@@ -278,10 +280,39 @@ class RekeningKelompokResource extends Resource
                     ->label('Cairkan')
                     ->icon('heroicon-o-check-circle')
                     ->color('danger')
-                    ->requiresConfirmation()
                     ->modalHeading('Cairkan Rekening Kelompok')
-                    ->modalDescription('Seluruh saldo kelompok akan dicairkan dan kontrak ditutup. Tindakan ini tidak bisa dibatalkan.')
+                    ->modalSubmitActionLabel('Konfirmasi Pencairan')
                     ->visible(fn (RekeningKelompok $record) => in_array($record->status, ['aktif', 'jatuh_tempo'], true))
+                    ->steps(function (RekeningKelompok $record) {
+                        $service = app(PorsiRekeningKelompokService::class);
+
+                        return [
+                            Forms\Components\Wizard\Step::make('Cek Pinjaman Anggota')
+                                ->description('Periksa apakah anggota kelompok masih memiliki pinjaman aktif.')
+                                ->schema([
+                                    Forms\Components\Placeholder::make('cek_pinjaman_anggota')
+                                        ->hiddenLabel()
+                                        ->content(new HtmlString(view('filament.components.cek-pinjaman-anggota-kelompok', [
+                                            'anggota' => $service->cekPinjamanAnggota($record),
+                                            'diblokir' => $service->pencairanDiblokirKarenaPinjamanAktif($record),
+                                        ])->render())),
+                                ]),
+                            Forms\Components\Wizard\Step::make('Konfirmasi Pencairan')
+                                ->description('Seluruh saldo kelompok akan dicairkan dan kontrak ditutup. Tindakan ini tidak bisa dibatalkan.')
+                                ->schema([
+                                    Forms\Components\Placeholder::make('saldo_dicairkan')
+                                        ->hiddenLabel()
+                                        ->content(new HtmlString(
+                                            '<div style="font-size: 13px;">Saldo yang akan dicairkan: <strong>Rp '.number_format($record->saldo, 0, ',', '.').'</strong></div>'
+                                        )),
+                                ]),
+                        ];
+                    })
+                    ->modifyWizardUsing(function (Forms\Components\Wizard $wizard, RekeningKelompok $record) {
+                        $diblokir = app(PorsiRekeningKelompokService::class)->pencairanDiblokirKarenaPinjamanAktif($record);
+
+                        return $wizard->nextAction(fn ($action) => $action->disabled($diblokir));
+                    })
                     ->action(function (RekeningKelompok $record) {
                         try {
                             app(PorsiRekeningKelompokService::class)->cairkan(
@@ -289,7 +320,15 @@ class RekeningKelompokResource extends Resource
                                 (string) (Auth::guard('admin')->id() ?? '')
                             );
 
-                            Notification::make()->title('Rekening kelompok dicairkan')->success()->send();
+                            Notification::make()
+                                ->title('Rekening kelompok dicairkan')
+                                ->success()
+                                ->actions([
+                                    NotificationAction::make('cetakSlipPenarikan')
+                                        ->label('Cetak Slip Penarikan')
+                                        ->url(route('rekening-kelompok.slip-penarikan', $record)),
+                                ])
+                                ->send();
                         } catch (\Throwable $e) {
                             Notification::make()->title('Gagal mencairkan')->body($e->getMessage())->danger()->send();
                         }
@@ -311,12 +350,12 @@ class RekeningKelompokResource extends Resource
                         );
                     }),
 
-                Tables\Actions\Action::make('cetakBukuTabungan')
-                    ->label('Buku Tabungan')
+                Tables\Actions\Action::make('cetakRekeningKelompok')
+                    ->label('Rekening Kelompok')
                     ->icon('heroicon-o-printer')
                     ->color('gray')
                     ->action(function (RekeningKelompok $record) {
-                        $pdf = Pdf::loadView('pdf.buku-tabungan-kelompok', [
+                        $pdf = Pdf::loadView('pdf.rekening-kelompok', [
                             'rekening' => $record,
                             'transaksi' => $record->transaksi()->orderBy('tanggal_transaksi')->orderBy('id')->get(),
                             'semuaPorsi' => app(PorsiRekeningKelompokService::class)->hitung($record),
@@ -324,7 +363,7 @@ class RekeningKelompokResource extends Resource
 
                         return response()->streamDownload(
                             fn () => print $pdf->output(),
-                            'buku-tabungan-'.$record->no_rekening.'.pdf'
+                            'rekening-kelompok-'.$record->no_rekening.'.pdf'
                         );
                     }),
 
@@ -369,6 +408,13 @@ class RekeningKelompokResource extends Resource
                             'rekening-koran-'.$record->no_rekening.'-'.$porsi['id_profile'].'.pdf'
                         );
                     }),
+                Tables\Actions\Action::make('slipPenarikan')
+                    ->label('Slip Penarikan')
+                    ->icon('heroicon-o-document-arrow-down')
+                    ->color('gray')
+                    ->visible(fn (RekeningKelompok $record) => $record->status === 'selesai')
+                    ->url(fn (RekeningKelompok $record) => route('rekening-kelompok.slip-penarikan', $record)),
+
                 Tables\Actions\EditAction::make(),
                 Tables\Actions\DeleteAction::make(),
             ])

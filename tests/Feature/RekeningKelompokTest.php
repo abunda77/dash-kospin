@@ -4,10 +4,15 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\RekeningKelompokResource\Pages\EditRekeningKelompok;
 use App\Filament\Resources\RekeningKelompokResource\Pages\ListRekeningKelompoks;
+use App\Filament\Resources\RekeningKelompokResource\RelationManagers\TransaksiRelationManager;
 use App\Models\Admin;
 use App\Models\AnggotaRekeningKelompok;
 use App\Models\BeayaTabungan;
+use App\Models\BiayaBungaPinjaman;
+use App\Models\Denda;
 use App\Models\JenisTabungan;
+use App\Models\Pinjaman;
+use App\Models\ProdukPinjaman;
 use App\Models\ProdukTabungan;
 use App\Models\RekeningKelompok;
 use App\Models\TransaksiRekeningKelompok;
@@ -18,6 +23,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -66,6 +72,48 @@ class RekeningKelompokTest extends TestCase
         return collect(range(1, $jumlah))
             ->map(fn () => $this->profileIdFor(User::factory()->create()))
             ->all();
+    }
+
+    private function idUserUntukProfile(int $profileId): int
+    {
+        return (int) DB::table('profiles')->where('id', $profileId)->value('id_user');
+    }
+
+    /**
+     * Pinjaman terhubung ke profile.id_user, bukan profile.id.
+     */
+    private function buatPinjaman(int $idUser, string $status = 'approved'): Pinjaman
+    {
+        $bunga = BiayaBungaPinjaman::create([
+            'name' => 'Bunga Pinjaman Test',
+            'persentase_bunga' => 1,
+            'biaya_administrasi' => 0,
+        ]);
+
+        $denda = Denda::create([
+            'penalty_code' => 'DN'.random_int(100, 999),
+            'rate_denda' => 0,
+        ]);
+
+        $produk = ProdukPinjaman::create([
+            'kode_produk' => 'PT'.random_int(100, 999),
+            'nama_produk' => 'Pinjaman Test',
+            'beaya_bunga_id' => $bunga->id,
+            'denda_id' => $denda->id,
+        ]);
+
+        return Pinjaman::create([
+            'no_pinjaman' => 'PJ-'.random_int(1000, 9999).'-'.random_int(1000, 9999),
+            'profile_id' => $idUser,
+            'produk_pinjaman_id' => $produk->id,
+            'jumlah_pinjaman' => 5000000,
+            'beaya_bunga_pinjaman_id' => $bunga->id,
+            'tanggal_pinjaman' => Carbon::parse('2026-01-15'),
+            'jangka_waktu' => 12,
+            'tanggal_jatuh_tempo' => Carbon::parse('2027-01-15'),
+            'jangka_waktu_satuan' => 'bulan',
+            'status_pinjaman' => $status,
+        ]);
     }
 
     /**
@@ -321,7 +369,7 @@ class RekeningKelompokTest extends TestCase
         $this->assertEqualsWithDelta(100000.0, $porsi->firstWhere('id_profile', $profiles[1])['saldo_akhir'], 0.01);
     }
 
-    public function test_cetak_buku_tabungan_dan_rekening_koran_berhasil_dirender(): void
+    public function test_cetak_rekening_kelompok_dan_rekening_koran_berhasil_dirender(): void
     {
         $produk = $this->buatProduk(0);
         $profiles = $this->buatAnggota(2);
@@ -334,11 +382,20 @@ class RekeningKelompokTest extends TestCase
         $semuaPorsi = $this->porsiService->hitung($rekening);
         $transaksi = $rekening->transaksi()->orderBy('tanggal_transaksi')->orderBy('id')->get();
 
-        $buku = Pdf::loadView('pdf.buku-tabungan-kelompok', [
+        $htmlRekeningKelompok = view('pdf.rekening-kelompok', [
+            'rekening' => $rekening,
+            'transaksi' => $transaksi,
+            'semuaPorsi' => $semuaPorsi,
+        ])->render();
+
+        $buku = Pdf::loadView('pdf.rekening-kelompok', [
             'rekening' => $rekening,
             'transaksi' => $transaksi,
             'semuaPorsi' => $semuaPorsi,
         ])->output();
+
+        $this->assertStringContainsString('REKENING KELOMPOK', $htmlRekeningKelompok);
+        $this->assertStringNotContainsString('BUKU TABUNGAN', $htmlRekeningKelompok);
 
         $porsiKetua = $semuaPorsi->firstWhere('id_profile', $profiles[0]);
 
@@ -395,7 +452,8 @@ class RekeningKelompokTest extends TestCase
         }
 
         $this->assertStringContainsString('FORMULIR PEMBUKAAN REKENING GABUNGAN', $html);
-        $this->assertStringContainsString('INFORMASI JENIS TABUNGAN YANG DIBUKA', $html);
+        $this->assertStringContainsString('INFORMASI JENIS REKENING YANG DIBUKA', $html);
+        $this->assertStringContainsString('Pencairan rekening kelompok', $html);
         $this->assertStringContainsString('LEMBAR TANDA TANGAN ANGGOTA', $html);
         $this->assertStringContainsString('Ketua Kelompok / Penanggung Jawab', $html);
         $this->assertSame(3, substr_count($html, 'Tanda tangan &amp; tanggal'));
@@ -417,7 +475,8 @@ class RekeningKelompokTest extends TestCase
 
         Livewire::test(ListRekeningKelompoks::class)
             ->assertStatus(200)
-            ->assertCanSeeTableRecords([$rekening]);
+            ->assertCanSeeTableRecords([$rekening])
+            ->assertTableActionHasLabel('cetakRekeningKelompok', 'Rekening Kelompok', $rekening);
     }
 
     public function test_halaman_edit_rekening_kelompok_dapat_dibuka(): void
@@ -461,5 +520,322 @@ class RekeningKelompokTest extends TestCase
             'jenis_transaksi' => 'debit',
             'jumlah' => 750000,
         ]);
+    }
+
+    public function test_cek_pinjaman_anggota_hanya_mendeteksi_pinjaman_aktif_anggota_kelompok(): void
+    {
+        $produk = $this->buatProduk(0);
+        $profiles = $this->buatAnggota(4);
+        $rekening = $this->buatRekening([$profiles[0], $profiles[1], $profiles[2]], $produk);
+
+        $pinjamanAktif = $this->buatPinjaman($this->idUserUntukProfile($profiles[1]), 'approved');
+        $this->buatPinjaman($this->idUserUntukProfile($profiles[2]), 'completed');
+        $this->buatPinjaman($this->idUserUntukProfile($profiles[2]), 'pending');
+        $this->buatPinjaman($this->idUserUntukProfile($profiles[3]), 'approved');
+
+        $hasil = $this->porsiService->cekPinjamanAnggota($rekening->refresh());
+
+        $this->assertCount(3, $hasil);
+        $this->assertTrue(
+            $hasil->firstWhere('id_profile', $profiles[1])['pinjaman_aktif']
+                ->contains(fn (Pinjaman $pinjaman) => $pinjaman->id_pinjaman === $pinjamanAktif->id_pinjaman)
+        );
+        $this->assertTrue($hasil->firstWhere('id_profile', $profiles[0])['pinjaman_aktif']->isEmpty());
+        $this->assertTrue($hasil->firstWhere('id_profile', $profiles[2])['pinjaman_aktif']->isEmpty());
+    }
+
+    public function test_pencairan_tetap_boleh_walau_ada_pinjaman_aktif_secara_default(): void
+    {
+        $produk = $this->buatProduk(0);
+        $profiles = $this->buatAnggota(2);
+        $rekening = $this->buatRekening($profiles, $produk);
+
+        $this->porsiService->catatSetoran($rekening, $profiles[0], 500000, 'Setoran', 'ST', '1');
+        $this->buatPinjaman($this->idUserUntukProfile($profiles[1]), 'approved');
+
+        $this->assertFalse($this->porsiService->pencairanDiblokirKarenaPinjamanAktif($rekening->refresh()));
+
+        $this->porsiService->cairkan($rekening->refresh(), '1');
+
+        $this->assertSame('selesai', $rekening->refresh()->status);
+    }
+
+    public function test_pencairan_diblokir_bila_konfigurasi_blokir_diaktifkan(): void
+    {
+        config()->set('rekening_kelompok.cairkan.blokir_jika_pinjaman_aktif', true);
+
+        $produk = $this->buatProduk(0);
+        $profiles = $this->buatAnggota(2);
+        $rekening = $this->buatRekening($profiles, $produk);
+
+        $this->porsiService->catatSetoran($rekening, $profiles[0], 500000, 'Setoran', 'ST', '1');
+        $this->buatPinjaman($this->idUserUntukProfile($profiles[1]), 'approved');
+
+        $this->assertTrue($this->porsiService->pencairanDiblokirKarenaPinjamanAktif($rekening->refresh()));
+
+        try {
+            $this->porsiService->cairkan($rekening->refresh(), '1');
+            $this->fail('Pencairan seharusnya diblokir saat masih ada pinjaman aktif.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('diblokir', $e->getMessage());
+        }
+
+        $this->assertSame('aktif', $rekening->refresh()->status);
+        $this->assertEqualsWithDelta(500000.0, $rekening->refresh()->saldo, 0.01);
+    }
+
+    public function test_popup_cek_pinjaman_tampil_sebelum_konfirmasi_pencairan(): void
+    {
+        $produk = $this->buatProduk(0);
+        $profiles = $this->buatAnggota(2);
+        $rekening = $this->buatRekening($profiles, $produk);
+
+        $this->porsiService->catatSetoran($rekening, $profiles[0], 500000, 'Setoran', 'ST', '1');
+        $pinjaman = $this->buatPinjaman($this->idUserUntukProfile($profiles[1]), 'approved');
+
+        $admin = Admin::query()->firstOrFail();
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin, 'admin');
+
+        $component = Livewire::test(ListRekeningKelompoks::class)
+            ->mountTableAction('cairkan', $rekening->refresh())
+            ->assertSee('Cek Pinjaman Anggota')
+            ->assertSee('Konfirmasi Pencairan')
+            ->assertSee('Perhatian.')
+            ->assertSee($pinjaman->no_pinjaman);
+
+        $this->assertStringContainsString('html.dark .cek-pinjaman-pinjaman', $component->html());
+
+        $this->assertDoesNotMatchRegularExpression(
+            '/disabled="disabled"[^>]*wire:target="dispatchFormEvent"/',
+            $component->html()
+        );
+
+        $component->callMountedTableAction()
+            ->assertHasNoTableActionErrors()
+            ->assertNotified();
+
+        $this->assertSame('selesai', $rekening->refresh()->status);
+    }
+
+    public function test_popup_cek_pinjaman_menampilkan_peringatan_blokir_bila_konfigurasi_aktif(): void
+    {
+        config()->set('rekening_kelompok.cairkan.blokir_jika_pinjaman_aktif', true);
+
+        $produk = $this->buatProduk(0);
+        $profiles = $this->buatAnggota(2);
+        $rekening = $this->buatRekening($profiles, $produk);
+
+        $this->porsiService->catatSetoran($rekening, $profiles[0], 500000, 'Setoran', 'ST', '1');
+        $this->buatPinjaman($this->idUserUntukProfile($profiles[1]), 'approved');
+
+        $admin = Admin::query()->firstOrFail();
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin, 'admin');
+
+        $component = Livewire::test(ListRekeningKelompoks::class)
+            ->mountTableAction('cairkan', $rekening->refresh())
+            ->assertSee('Pencairan diblokir.');
+
+        $this->assertMatchesRegularExpression(
+            '/disabled="disabled"[^>]*wire:target="dispatchFormEvent"/',
+            $component->html()
+        );
+
+        $component->callMountedTableAction();
+
+        $this->assertSame('aktif', $rekening->refresh()->status);
+        $this->assertEqualsWithDelta(500000.0, $rekening->refresh()->saldo, 0.01);
+    }
+
+    public function test_popup_cek_pinjaman_menandai_aman_bila_tidak_ada_pinjaman_aktif(): void
+    {
+        $produk = $this->buatProduk(0);
+        $profiles = $this->buatAnggota(2);
+        $rekening = $this->buatRekening($profiles, $produk);
+
+        $admin = Admin::query()->firstOrFail();
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin, 'admin');
+
+        Livewire::test(ListRekeningKelompoks::class)
+            ->mountTableAction('cairkan', $rekening->refresh())
+            ->assertSee('Aman.')
+            ->assertSee('Tidak ada anggota kelompok yang memiliki pinjaman aktif.');
+    }
+
+    public function test_porsi_setelah_pencairan_dihitung_dari_nominal_penarikan(): void
+    {
+        $produk = $this->buatProduk(0);
+        $profiles = $this->buatAnggota(2);
+        $rekening = $this->buatRekening($profiles, $produk);
+
+        $this->porsiService->catatSetoran($rekening, $profiles[0], 700000, 'Setoran', 'ST', '1');
+        $this->porsiService->catatSetoran($rekening, $profiles[1], 300000, 'Setoran', 'ST', '1');
+
+        $pencairan = $this->porsiService->cairkan($rekening->refresh(), '1');
+        $rekening = $rekening->refresh();
+
+        $this->assertEqualsWithDelta(0.0, (float) $this->porsiService->hitung($rekening)->sum('saldo_akhir'), 0.01);
+
+        $porsi = $this->porsiService->hitung($rekening, (float) $pencairan->jumlah);
+
+        $this->assertEqualsWithDelta(1000000.0, $porsi->sum('saldo_akhir'), 0.01);
+        $this->assertEqualsWithDelta(700000.0, $porsi->firstWhere('id_profile', $profiles[0])['saldo_akhir'], 0.01);
+        $this->assertEqualsWithDelta(70.0, $porsi->firstWhere('id_profile', $profiles[0])['porsi'], 0.01);
+        $this->assertEqualsWithDelta(300000.0, $porsi->firstWhere('id_profile', $profiles[1])['saldo_akhir'], 0.01);
+    }
+
+    public function test_slip_penarikan_dapat_diunduh_setelah_pencairan(): void
+    {
+        $produk = $this->buatProduk(0);
+        $profiles = $this->buatAnggota(2);
+        $rekening = $this->buatRekening($profiles, $produk);
+
+        $this->porsiService->catatSetoran($rekening, $profiles[0], 700000, 'Setoran', 'ST', '1');
+        $this->porsiService->cairkan($rekening->refresh(), '1');
+
+        $admin = Admin::query()->firstOrFail();
+
+        $this->actingAs($admin, 'admin')
+            ->get(route('rekening-kelompok.slip-penarikan', $rekening))
+            ->assertOk()
+            ->assertDownload('slip-penarikan-'.$rekening->no_rekening.'.pdf');
+    }
+
+    public function test_slip_penarikan_404_bila_rekening_belum_dicairkan(): void
+    {
+        $produk = $this->buatProduk(0);
+        $profiles = $this->buatAnggota(2);
+        $rekening = $this->buatRekening($profiles, $produk);
+
+        $this->porsiService->catatSetoran($rekening, $profiles[0], 700000, 'Setoran', 'ST', '1');
+
+        $admin = Admin::query()->firstOrFail();
+
+        $this->actingAs($admin, 'admin')
+            ->get(route('rekening-kelompok.slip-penarikan', $rekening))
+            ->assertNotFound();
+    }
+
+    public function test_slip_penarikan_memuat_nominal_komposisi_dan_ttd_ketua_teller(): void
+    {
+        $produk = $this->buatProduk(0);
+        $profiles = $this->buatAnggota(2);
+        $rekening = $this->buatRekening($profiles, $produk);
+
+        $this->porsiService->catatSetoran($rekening, $profiles[0], 700000, 'Setoran', 'ST', '1');
+        $this->porsiService->catatSetoran($rekening, $profiles[1], 300000, 'Setoran', 'ST', '1');
+
+        $admin = Admin::query()->firstOrFail();
+        $pencairan = $this->porsiService->cairkan($rekening->refresh(), (string) $admin->id);
+        $rekening = $rekening->refresh();
+
+        $data = [
+            'rekening' => $rekening,
+            'pencairan' => $pencairan,
+            'semuaPorsi' => $this->porsiService->hitung($rekening, (float) $pencairan->jumlah),
+            'teller' => $admin,
+        ];
+
+        $html = view('pdf.slip-penarikan-rekening-kelompok', $data)->render();
+
+        $this->assertStringContainsString('SLIP PENARIKAN REKENING KELOMPOK', $html);
+        $this->assertStringContainsString('Rp 1.000.000', $html);
+        $this->assertStringContainsString('KOMPOSISI ANGGOTA', $html);
+        $this->assertStringContainsString('70,00%', $html);
+        $this->assertStringContainsString('700.000', $html);
+        $this->assertStringContainsString('300.000', $html);
+        $this->assertStringContainsString('Ketua / Penanggung Jawab', $html);
+        $this->assertStringContainsString('Teller / Kasir', $html);
+        $this->assertStringContainsString($admin->name, $html);
+        $this->assertSame(2, substr_count($html, 'class="ttd-nama"'));
+
+        $pdf = Pdf::loadView('pdf.slip-penarikan-rekening-kelompok', $data)->output();
+        $this->assertStringStartsWith('%PDF', $pdf);
+    }
+
+    public function test_aksi_slip_penarikan_tampil_setelah_pencairan_dan_tertaut_di_notifikasi(): void
+    {
+        $produk = $this->buatProduk(0);
+        $profiles = $this->buatAnggota(2);
+        $rekening = $this->buatRekening($profiles, $produk);
+
+        $this->porsiService->catatSetoran($rekening, $profiles[0], 500000, 'Setoran', 'ST', '1');
+
+        $admin = Admin::query()->firstOrFail();
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin, 'admin');
+
+        $component = Livewire::test(ListRekeningKelompoks::class)
+            ->assertTableActionHidden('slipPenarikan', $rekening->refresh())
+            ->mountTableAction('cairkan', $rekening->refresh())
+            ->callMountedTableAction()
+            ->assertHasNoTableActionErrors()
+            ->assertTableActionVisible('slipPenarikan', $rekening->refresh());
+
+        $this->assertStringContainsString(
+            json_encode(route('rekening-kelompok.slip-penarikan', $rekening)),
+            json_encode(session('filament.notifications'))
+        );
+
+        $component->assertNotified('Rekening kelompok dicairkan');
+    }
+
+    public function test_mutasi_kelompok_urut_terbaru_di_atas_dan_badge_anggota_berwarna_beda(): void
+    {
+        $produk = $this->buatProduk(0);
+        $profiles = $this->buatAnggota(2);
+        $rekening = $this->buatRekening($profiles, $produk);
+
+        $lama = TransaksiRekeningKelompok::create([
+            'rekening_kelompok_id' => $rekening->id,
+            'id_profile' => $profiles[0],
+            'jenis_transaksi' => 'debit',
+            'jumlah' => 100000,
+            'tanggal_transaksi' => Carbon::parse('2026-01-02 09:00:00'),
+            'keterangan' => 'Setoran lama',
+            'kode_transaksi' => 'ST',
+        ]);
+
+        $baru = TransaksiRekeningKelompok::create([
+            'rekening_kelompok_id' => $rekening->id,
+            'id_profile' => $profiles[1],
+            'jenis_transaksi' => 'debit',
+            'jumlah' => 200000,
+            'tanggal_transaksi' => Carbon::parse('2026-03-10 09:00:00'),
+            'keterangan' => 'Setoran baru',
+            'kode_transaksi' => 'ST',
+        ]);
+
+        $admin = Admin::query()->firstOrFail();
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin, 'admin');
+
+        $baruBerikutnya = TransaksiRekeningKelompok::create([
+            'rekening_kelompok_id' => $rekening->id,
+            'id_profile' => $profiles[0],
+            'jenis_transaksi' => 'debit',
+            'jumlah' => 300000,
+            'tanggal_transaksi' => Carbon::parse('2026-03-10 09:00:00'),
+            'keterangan' => 'Setoran baru berikutnya',
+            'kode_transaksi' => 'ST',
+        ]);
+
+        $component = Livewire::test(TransaksiRelationManager::class, [
+            'ownerRecord' => $rekening->refresh(),
+            'pageClass' => EditRekeningKelompok::class,
+        ])->assertCanSeeTableRecords([$baruBerikutnya, $baru, $lama], inOrder: true);
+
+        preg_match_all('/<span[^>]*style="[^"]*--c-600:\s*([^;"]+)[^"]*"[^>]*class="[^"]*fi-badge/', $component->html(), $matches);
+
+        $warna = array_values(array_unique($matches[1] ?? []));
+
+        $this->assertGreaterThanOrEqual(2, count($warna));
     }
 }
