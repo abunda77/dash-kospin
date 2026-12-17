@@ -232,7 +232,9 @@
             <li>Setiap anggota wajib menyetor sesuai kewajiban bulanan yang telah disepakati pada saat pendaftaran.</li>
             <li>Setoran dicatat oleh teller dan dibukukan atas nama anggota penyetor.</li>
             <li>Selama masa kontrak tidak dapat dilakukan penarikan sebagian.</li>
+
             <li>Pencairan hanya dapat dilakukan pada saat jatuh tempo oleh ketua kelompok sebagai penanggung jawab.</li>
+<li> Pencairan tabungan kelompok dapat dilakukan jika tidak ada kontrak pinjaman oleh anggota atau kontrak pinjaman telah selesai.</li>
             <li>Bunga dihitung berdasarkan saldo harian dan dibagikan sesuai porsi setoran masing-masing anggota.</li>
             <li>Anggota wajib memberitahukan koperasi jika ada perubahan data pribadi.</li>
         </ol>
