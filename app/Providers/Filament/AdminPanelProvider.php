@@ -3,6 +3,7 @@
 namespace App\Providers\Filament;
 
 use App\Filament\Pages\Dashboard;
+use App\Filament\Resources\ActivityResource;
 use App\Filament\Widgets\Birthday;
 use App\Filament\Widgets\CriticalOverdueWidget;
 use App\Filament\Widgets\StatistikNasabahWidget;
@@ -30,7 +31,6 @@ use Rmsramos\Activitylog\ActivitylogPlugin;
 use Rupadana\ApiService\ApiServicePlugin;
 use ShuvroRoy\FilamentSpatieLaravelHealth\FilamentSpatieLaravelHealthPlugin;
 use TomatoPHP\FilamentArtisan\FilamentArtisanPlugin;
-use TomatoPHP\FilamentLogger\FilamentLoggerPlugin;
 
 class AdminPanelProvider extends PanelProvider
 {
@@ -100,7 +100,6 @@ class AdminPanelProvider extends PanelProvider
             ->plugins([
                 FilamentShieldPlugin::make(),
                 ApiServicePlugin::make(),
-                FilamentLoggerPlugin::make(),
                 FilamentArtisanPlugin::make(),
                 ActivitylogPlugin::make()
                     ->navigationIcon('heroicon-o-shield-check')
@@ -108,6 +107,9 @@ class AdminPanelProvider extends PanelProvider
                 FilamentEditEnvPlugin::make()
                     ->showButton(fn () => Auth::guard('admin')->user()?->id === 1)
                     ->setIcon('heroicon-o-cog'),
+            ])
+            ->resources([
+                ActivityResource::class,
             ])
             ->plugin(FilamentSpatieLaravelHealthPlugin::make())
             ->databaseNotifications();
